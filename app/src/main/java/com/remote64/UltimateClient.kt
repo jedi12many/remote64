@@ -21,6 +21,52 @@ data class DeviceInfo(
     val hostname: String,
 )
 
+/** One setting as reported by GET /v1/configs/<category>/<item>. */
+data class ConfigItem(
+    val name: String,
+    val current: Any,
+    val kind: Kind,
+    val choices: List<String> = emptyList(),
+    val min: Int? = null,
+    val max: Int? = null,
+    val default: Any? = null,
+) {
+    enum class Kind { CHOICE, NUMBER, TEXT }
+
+    val display: String get() = current.toString()
+
+    companion object {
+        fun parse(name: String, raw: Any): ConfigItem {
+            if (raw !is JSONObject) {
+                // Plain value (category listing without details).
+                return if (raw is Number) ConfigItem(name, raw.toInt(), Kind.NUMBER)
+                else ConfigItem(name, raw.toString(), Kind.TEXT)
+            }
+            val current = raw.opt("current") ?: ""
+            val default = raw.opt("default")
+            raw.optJSONArray("values")?.let { arr ->
+                return ConfigItem(
+                    name, current.toString(), Kind.CHOICE,
+                    choices = (0 until arr.length()).map { arr.getString(it) }.distinct(),
+                    default = default,
+                )
+            }
+            if (raw.has("min") && raw.has("max")) {
+                return ConfigItem(
+                    name, (current as? Number)?.toInt() ?: current.toString().toIntOrNull() ?: 0, Kind.NUMBER,
+                    min = raw.optInt("min"), max = raw.optInt("max"), default = default,
+                )
+            }
+            val presets = raw.optJSONArray("presets")
+            return ConfigItem(
+                name, current.toString(), Kind.TEXT,
+                choices = presets?.let { p -> (0 until p.length()).map { p.getString(it) } } ?: emptyList(),
+                default = default,
+            )
+        }
+    }
+}
+
 sealed class ApiResult<out T> {
     data class Ok<T>(val value: T) : ApiResult<T>()
     data class Failed(val message: String) : ApiResult<Nothing>()
@@ -67,7 +113,53 @@ class UltimateClient(
                 }
         }
 
-    private fun request(method: String, route: String): ApiResult<String> {
+    // ---- Configuration (the same settings as the Ultimate menu) ----
+
+    fun configCategories(): ApiResult<List<String>> = when (val r = request("GET", "configs")) {
+        is ApiResult.Failed -> r
+        is ApiResult.Ok -> try {
+            val arr = JSONObject(r.value).getJSONArray("categories")
+            ApiResult.Ok((0 until arr.length()).map { arr.getString(it) })
+        } catch (e: Exception) {
+            ApiResult.Failed("Unexpected reply from device")
+        }
+    }
+
+    /** All items of one category, with their allowed values. */
+    fun configItems(category: String): ApiResult<List<ConfigItem>> =
+        when (val r = request("GET", "configs/${pathPattern(category)}/*")) {
+            is ApiResult.Failed -> r
+            is ApiResult.Ok -> try {
+                val root = JSONObject(r.value)
+                val cat = root.optJSONObject(category)
+                    ?: root.keys().asSequence().filter { it != "errors" }
+                        .firstNotNullOfOrNull { root.optJSONObject(it) }
+                    ?: JSONObject()
+                ApiResult.Ok(cat.keys().asSequence().map { name -> ConfigItem.parse(name, cat.get(name)) }.toList())
+            } catch (e: Exception) {
+                ApiResult.Failed("Unexpected reply from device")
+            }
+        }
+
+    /** Sets one item by exact name. [value] is an Int for numeric items, otherwise a String. */
+    fun setConfig(category: String, item: String, value: Any): ApiResult<Unit> {
+        val body = JSONObject().put(category, JSONObject().put(item, value)).toString()
+        return when (val r = request("POST", "configs", body)) {
+            is ApiResult.Ok -> ApiResult.Ok(Unit)
+            is ApiResult.Failed -> r
+        }
+    }
+
+    fun saveConfigToFlash(): ApiResult<Unit> = unit(request("PUT", "configs:save_to_flash"))
+    fun loadConfigFromFlash(): ApiResult<Unit> = unit(request("PUT", "configs:load_from_flash"))
+    fun resetConfigToDefault(): ApiResult<Unit> = unit(request("PUT", "configs:reset_to_default"))
+
+    private fun unit(r: ApiResult<String>): ApiResult<Unit> = when (r) {
+        is ApiResult.Ok -> ApiResult.Ok(Unit)
+        is ApiResult.Failed -> r
+    }
+
+    private fun request(method: String, route: String, jsonBody: String? = null): ApiResult<String> {
         val conn = try {
             URL("$baseUrl/v1/$route").openConnection() as HttpURLConnection
         } catch (e: Exception) {
@@ -79,7 +171,14 @@ class UltimateClient(
             conn.readTimeout = timeoutMs
             conn.useCaches = false
             if (password.isNotEmpty()) conn.setRequestProperty("X-Password", password)
-            if (method == "PUT") {
+            if (jsonBody != null) {
+                val bytes = jsonBody.toByteArray(Charsets.UTF_8)
+                // The firmware compares the content type exactly, so no charset suffix.
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
+            } else if (method == "PUT") {
                 conn.doOutput = true
                 conn.setFixedLengthStreamingMode(0)
                 conn.outputStream.close()
@@ -106,6 +205,18 @@ class UltimateClient(
             var h = host.trim().trimEnd('/')
             if (!h.startsWith("http://") && !h.startsWith("https://")) h = "http://$h"
             return h
+        }
+
+        /**
+         * Percent-encodes a category name for the URL path. The firmware matches path
+         * parts as patterns, so a '/' inside a name is replaced by the '*' wildcard.
+         */
+        fun pathPattern(name: String): String = buildString {
+            for (b in name.replace('/', '*').toByteArray(Charsets.UTF_8)) {
+                val c = b.toInt() and 0xFF
+                if (c.toChar().isLetterOrDigit() && c < 0x80 || c.toChar() in "-._~*") append(c.toChar())
+                else append('%').append("%02X".format(c))
+            }
         }
 
         /** Joins the firmware's "errors" array, or null when there are none. */

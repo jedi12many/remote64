@@ -24,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = C64Colors) {
-                RemoteScreen()
+                App()
             }
         }
     }
@@ -88,7 +90,26 @@ class MainActivity : ComponentActivity() {
 private const val PREFS = "remote64"
 
 @Composable
-fun RemoteScreen() {
+fun App() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val holder = rememberSaveableStateHolder()
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+
+    if (settingsOpen) {
+        val client = remember {
+            UltimateClient(prefs.getString("host", "") ?: "", prefs.getString("password", "") ?: "")
+        }
+        SettingsScreen(client, onBack = { settingsOpen = false })
+    } else {
+        holder.SaveableStateProvider("remote") {
+            RemoteScreen(onOpenSettings = { settingsOpen = true })
+        }
+    }
+}
+
+@Composable
+fun RemoteScreen(onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -97,8 +118,8 @@ fun RemoteScreen() {
 
     var host by rememberSaveable { mutableStateOf(prefs.getString("host", "") ?: "") }
     var password by rememberSaveable { mutableStateOf(prefs.getString("password", "") ?: "") }
-    var status by remember { mutableStateOf<String?>(null) }
-    var connected by remember { mutableStateOf(false) }
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var connected by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<MachineCommand?>(null) }
 
@@ -212,6 +233,19 @@ fun RemoteScreen() {
             CommandRow(MachineCommand.RESET, MachineCommand.REBOOT, !busy, ::sendCommand) { confirm = it }
             CommandRow(MachineCommand.PAUSE, MachineCommand.RESUME, !busy, ::sendCommand) { confirm = it }
             CommandRow(MachineCommand.MENU, MachineCommand.POWER_OFF, !busy, ::sendCommand) { confirm = it }
+
+            OutlinedButton(
+                onClick = {
+                    if (host.isBlank()) {
+                        scope.launch { snackbar.showSnackbar("Enter your C64U's IP address first") }
+                    } else {
+                        prefs.edit().putString("host", host.trim()).putString("password", password).apply()
+                        onOpenSettings()
+                    }
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) { Text("C64U SETTINGS", fontFamily = Mono, fontSize = 16.sp, color = C64Text) }
 
             Spacer(Modifier.height(8.dp))
             Text(

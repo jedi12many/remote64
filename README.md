@@ -3,12 +3,15 @@
 An Android remote control for the **C64 Ultimate** (and Ultimate 64 / 1541 Ultimate II+), using the
 REST API built into the Ultimate firmware (3.11+).
 
-## What it does (v0.1)
+## What it does
 
 - Connect by IP address, with optional network password (`X-Password` header)
 - Shows product, firmware version and hostname from `GET /v1/info`
 - Buttons for **Reset**, **Reboot**, **Pause**, **Resume**, **Menu** (toggles the Ultimate menu) and **Power off**
 - Reboot and Power off ask for confirmation first
+- **C64U Settings**: browse every settings category from the Ultimate menu, change values
+  (choice lists, number ranges, text with presets), then **Save** to flash. Also
+  **Load saved** and **Factory defaults**.
 
 ## Setup on the C64U
 
