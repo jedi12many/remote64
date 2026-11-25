@@ -1,38 +1,56 @@
 package com.remote64
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketException
+import kotlin.concurrent.thread
 
 class UltimateClientTest {
-    private lateinit var server: HttpServer
+    private lateinit var server: ServerSocket
     private val seen = mutableListOf<String>()
     private var lastPassword: String? = null
     private var status = 200
     private var body = """{"errors":[]}"""
 
+    /** Minimal one-request-per-connection HTTP server standing in for the C64U. */
     @Before
     fun start() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { ex ->
-            seen += "${ex.requestMethod} ${ex.requestURI}"
-            lastPassword = ex.requestHeaders.getFirst("X-Password")
-            val bytes = body.toByteArray()
-            ex.sendResponseHeaders(status, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
+        server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = try { server.accept() } catch (e: SocketException) { break }
+                socket.use { s ->
+                    val reader = s.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: return@use
+                    val (method, path) = requestLine.split(" ")
+                    var password: String? = null
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        val (name, value) = line.split(":", limit = 2).map { it.trim() }
+                        if (name.equals("X-Password", ignoreCase = true)) password = value
+                    }
+                    synchronized(seen) { seen += "$method $path" }
+                    lastPassword = password
+                    val bytes = body.toByteArray()
+                    val head = "HTTP/1.1 $status X\r\nContent-Type: application/json\r\n" +
+                        "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                    s.getOutputStream().apply { write(head.toByteArray()); write(bytes); flush() }
+                }
+            }
         }
-        server.start()
     }
 
     @After
-    fun stop() = server.stop(0)
+    fun stop() = server.close()
 
     private fun client(password: String = "") =
-        UltimateClient("127.0.0.1:${server.address.port}", password)
+        UltimateClient("127.0.0.1:${server.localPort}", password)
 
     @Test
     fun sendsEachCommandAsPut() {
@@ -78,8 +96,9 @@ class UltimateClientTest {
 
     @Test
     fun powerOffTreatsDroppedConnectionAsSuccess() {
-        server.stop(0)
-        val dead = UltimateClient("127.0.0.1:${server.address.port}", timeoutMs = 500)
+        val port = server.localPort
+        server.close()
+        val dead = UltimateClient("127.0.0.1:$port", timeoutMs = 500)
         assertEquals(ApiResult.Ok(Unit), dead.send(MachineCommand.POWER_OFF))
         assertTrue(dead.send(MachineCommand.RESET) is ApiResult.Failed)
     }
