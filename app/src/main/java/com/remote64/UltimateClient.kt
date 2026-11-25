@@ -113,6 +113,25 @@ class UltimateClient(
                 }
         }
 
+    // ---- Data streams (video / audio sent over UDP to this phone) ----
+
+    /** Starts stream [name] ("video" or "audio") towards [destination] ("ip:port"). */
+    fun startStream(name: String, destination: String): ApiResult<Unit> =
+        unit(request("PUT", "streams/$name:start?ip=$destination"))
+
+    fun stopStream(name: String): ApiResult<Unit> = unit(request("PUT", "streams/$name:stop"))
+
+    /** This phone's own address on the network that leads to the C64U. */
+    fun localAddressTowardsDevice(): String? = try {
+        val host = URL(baseUrl).host
+        java.net.DatagramSocket().use { s ->
+            s.connect(java.net.InetAddress.getByName(host), 80)
+            s.localAddress?.hostAddress?.takeIf { it != "0.0.0.0" }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     // ---- Configuration (the same settings as the Ultimate menu) ----
 
     fun configCategories(): ApiResult<List<String>> = when (val r = request("GET", "configs")) {

@@ -200,4 +200,19 @@ class UltimateClientTest {
         assertEquals("Drive%20A%20Settings", UltimateClient.pathPattern("Drive A Settings"))
         assertEquals("A*B%26C", UltimateClient.pathPattern("A/B&C"))
     }
+
+    @Test
+    fun startsAndStopsStreams() {
+        client().startStream("video", "192.168.1.20:11000")
+        client().stopStream("video")
+        assertEquals(
+            listOf("PUT /v1/streams/video:start?ip=192.168.1.20:11000", "PUT /v1/streams/video:stop"),
+            seen,
+        )
+    }
+
+    @Test
+    fun findsLocalAddressTowardsDevice() {
+        assertEquals("127.0.0.1", client().localAddressTowardsDevice())
+    }
 }

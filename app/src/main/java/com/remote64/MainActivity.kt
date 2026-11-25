@@ -94,22 +94,32 @@ fun App() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val holder = rememberSaveableStateHolder()
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    // "remote", "settings" or "live"
+    var screen by rememberSaveable { mutableStateOf("remote") }
 
-    if (settingsOpen) {
-        val client = remember {
-            UltimateClient(prefs.getString("host", "") ?: "", prefs.getString("password", "") ?: "")
+    fun savedClient() =
+        UltimateClient(prefs.getString("host", "") ?: "", prefs.getString("password", "") ?: "")
+
+    when (screen) {
+        "settings" -> {
+            val client = remember { savedClient() }
+            SettingsScreen(client, onBack = { screen = "remote" })
         }
-        SettingsScreen(client, onBack = { settingsOpen = false })
-    } else {
-        holder.SaveableStateProvider("remote") {
-            RemoteScreen(onOpenSettings = { settingsOpen = true })
+        "live" -> {
+            val client = remember { savedClient() }
+            LiveScreen(client, onBack = { screen = "remote" })
+        }
+        else -> holder.SaveableStateProvider("remote") {
+            RemoteScreen(
+                onOpenSettings = { screen = "settings" },
+                onOpenLive = { screen = "live" },
+            )
         }
     }
 }
 
 @Composable
-fun RemoteScreen(onOpenSettings: () -> Unit) {
+fun RemoteScreen(onOpenSettings: () -> Unit, onOpenLive: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -234,15 +244,24 @@ fun RemoteScreen(onOpenSettings: () -> Unit) {
             CommandRow(MachineCommand.PAUSE, MachineCommand.RESUME, !busy, ::sendCommand) { confirm = it }
             CommandRow(MachineCommand.MENU, MachineCommand.POWER_OFF, !busy, ::sendCommand) { confirm = it }
 
+            fun openWithSavedAddress(open: () -> Unit) {
+                if (host.isBlank()) {
+                    scope.launch { snackbar.showSnackbar("Enter your C64U's IP address first") }
+                } else {
+                    prefs.edit().putString("host", host.trim()).putString("password", password).apply()
+                    open()
+                }
+            }
+
+            Button(
+                onClick = { openWithSavedAddress(onOpenLive) },
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = C64LightBlue),
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+            ) { Text("LIVE SCREEN", fontFamily = Mono, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+
             OutlinedButton(
-                onClick = {
-                    if (host.isBlank()) {
-                        scope.launch { snackbar.showSnackbar("Enter your C64U's IP address first") }
-                    } else {
-                        prefs.edit().putString("host", host.trim()).putString("password", password).apply()
-                        onOpenSettings()
-                    }
-                },
+                onClick = { openWithSavedAddress(onOpenSettings) },
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text("C64U SETTINGS", fontFamily = Mono, fontSize = 16.sp, color = C64Text) }
