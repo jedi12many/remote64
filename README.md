@@ -20,10 +20,9 @@ Your phone must be on the same network as the C64U.
 
 ## Getting the APK
 
-Every push builds a debug APK on GitHub Actions. Open the **Actions** tab, pick the latest
-"Build APK" run, and download the `remote64-debug-apk` artifact (it's a zip containing
-`app-debug.apk`). Copy it to the phone and open it; Android will ask you to allow installs
-from that source.
+Every push to `main` builds the app and publishes it as the **latest** release. On your phone, open
+https://github.com/jedi12many/remote64/releases/latest and tap `remote64.apk`, then open the
+download. Android will ask you to allow installs from your browser or Files app.
 
 ## Building locally
 
