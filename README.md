@@ -11,7 +11,8 @@ REST API built into the Ultimate firmware (3.11+).
 - Reboot and Power off ask for confirmation first
 - **Live screen**: watch the C64's video output on the phone (the Ultimate's VIC video
   stream over UDP port 11000), with optional sound (UDP 11001) and quick Reset / Pause /
-  Resume / Menu buttons. Phone and C64U must be on the same network; no ports need opening.
+  Resume / Menu buttons. The C64U streams only through its **wired Ethernet port**, so it
+  needs a network cable (the phone can stay on Wi-Fi). No ports need opening.
 - **C64U Settings**: browse every settings category from the Ultimate menu, change values
   (choice lists, number ranges, text with presets), then **Save** to flash. Also
   **Load saved** and **Factory defaults**.

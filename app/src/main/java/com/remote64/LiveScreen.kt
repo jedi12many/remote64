@@ -128,7 +128,7 @@ fun LiveScreen(client: UltimateClient, onBack: () -> Unit) {
         }
         when (val r = withContext(Dispatchers.IO) { client.startStream("video", "$ip:${VideoFrameAssembler.VIDEO_PORT}") }) {
             is ApiResult.Ok -> status = "Waiting for video from the C64U…"
-            is ApiResult.Failed -> { status = "Couldn't start video: ${r.message}"; return@LaunchedEffect }
+            is ApiResult.Failed -> { status = "Couldn't start video: ${r.message}${streamHint(r.message)}"; return@LaunchedEffect }
         }
         var last = assembler.framesCompleted
         while (true) {
@@ -162,7 +162,7 @@ fun LiveScreen(client: UltimateClient, onBack: () -> Unit) {
             }
             when (val r = withContext(Dispatchers.IO) { client.startStream("audio", "$ip:${VideoFrameAssembler.AUDIO_PORT}") }) {
                 is ApiResult.Ok -> { audio = player; soundOn = true }
-                is ApiResult.Failed -> { player.stop(); snackbar.showSnackbar("Couldn't start sound: ${r.message}") }
+                is ApiResult.Failed -> { player.stop(); snackbar.showSnackbar("Couldn't start sound: ${r.message}${streamHint(r.message)}") }
             }
         }
     }
@@ -212,6 +212,15 @@ fun LiveScreen(client: UltimateClient, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** The C64U only streams through its wired Ethernet port, never over Wi-Fi. */
+internal fun streamHint(message: String): String {
+    val m = message.lowercase()
+    return if ("network interface" in m || "ethernet" in m || "link" in m) {
+        ". The C64U sends video only through its Ethernet port: plug a network cable into it " +
+            "(Wi-Fi alone can't stream). The phone can stay on Wi-Fi."
+    } else ""
 }
 
 @Composable
