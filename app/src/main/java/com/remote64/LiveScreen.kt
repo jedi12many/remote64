@@ -123,7 +123,7 @@ fun LiveScreen(client: UltimateClient, onBack: () -> Unit) {
         try {
             withContext(Dispatchers.IO) { video.start() }
         } catch (e: Exception) {
-            status = "Couldn't listen on UDP port ${VideoFrameAssembler.VIDEO_PORT}: ${e.message}"
+            status = "Couldn't listen on UDP port ${VideoFrameAssembler.VIDEO_PORT}: ${e.javaClass.simpleName}: ${e.message}"
             return@LaunchedEffect
         }
         when (val r = withContext(Dispatchers.IO) { client.startStream("video", "$ip:${VideoFrameAssembler.VIDEO_PORT}") }) {
